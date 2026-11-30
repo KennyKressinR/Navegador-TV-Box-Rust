@@ -1,0 +1,5 @@
+! Starter fallback rules. CI replaces this file with the current EasyPrivacy before compiling.
+||facebook.com/tr^
+||connect.facebook.net/signals/config/
+||scorecardresearch.com^
+||hotjar.com^

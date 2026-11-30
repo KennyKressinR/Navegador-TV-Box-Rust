@@ -1,0 +1,86 @@
+name: Build Android TV APK
+
+on:
+  workflow_dispatch:
+  push:
+    branches: [ main, master ]
+
+permissions:
+  contents: read
+
+env:
+  CARGO_TERM_COLOR: always
+
+jobs:
+  build:
+    runs-on: ubuntu-24.04
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Install Java
+        uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '17'
+
+      - name: Set up Gradle
+        uses: gradle/actions/setup-gradle@v4
+        with:
+          gradle-version: 8.9
+
+      - name: Install Android SDK and NDK
+        uses: android-actions/setup-android@v3
+      - run: sdkmanager "platform-tools" "platforms;android-35" "build-tools;35.0.0" "ndk;27.2.12479018"
+
+      - name: Install Rust
+        uses: dtolnay/rust-toolchain@stable
+        with:
+          targets: aarch64-linux-android, armv7-linux-androideabi
+
+      - name: Cache Cargo
+        uses: actions/cache@v4
+        with:
+          path: |
+            ~/.cargo/registry
+            ~/.cargo/git
+            core/target
+          key: ${{ runner.os }}-cargo-${{ hashFiles('core/Cargo.lock', 'core/Cargo.toml') }}
+          restore-keys: ${{ runner.os }}-cargo-
+
+      - name: Install cargo-ndk
+        run: cargo install cargo-ndk --version 3.5.4 --locked
+
+      - name: Download filter lists
+        shell: bash
+        run: |
+          set -euo pipefail
+          curl -fL --retry 3 https://easylist.to/easylist/easylist.txt -o app/src/main/assets/easylist.txt
+          curl -fL --retry 3 https://easylist.to/easylist/easyprivacy.txt -o app/src/main/assets/easyprivacy.txt
+          curl -fL --retry 3 https://raw.githubusercontent.com/uBlockOrigin/uAssets/master/filters/filters.txt -o /tmp/ublock-filters.txt
+          curl -fL --retry 3 https://raw.githubusercontent.com/uBlockOrigin/uAssets/master/filters/quick-fixes.txt -o /tmp/ublock-quick-fixes.txt
+          cat /tmp/ublock-filters.txt /tmp/ublock-quick-fixes.txt > app/src/main/assets/ublock-filters.txt
+          curl -fL --retry 3 https://raw.githubusercontent.com/brave/adblock-lists/master/brave-unbreak.txt -o /tmp/brave-unbreak.txt
+          curl -fL --retry 3 https://raw.githubusercontent.com/brave/adblock-lists/master/brave-lists/brave-firstparty.txt -o /tmp/brave-firstparty.txt
+          cat /tmp/brave-unbreak.txt /tmp/brave-firstparty.txt > app/src/main/assets/brave-unbreak.txt
+          curl -fL --retry 3 https://raw.githubusercontent.com/brave/adblock-resources/master/dist/resources.json -o app/src/main/assets/brave_resources.json
+          test -s app/src/main/assets/easylist.txt
+          test -s app/src/main/assets/easyprivacy.txt
+          test -s app/src/main/assets/ublock-filters.txt
+          test -s app/src/main/assets/brave-unbreak.txt
+          test -s app/src/main/assets/brave_resources.json
+          python3 -m json.tool app/src/main/assets/brave_resources.json > /dev/null
+
+      - name: Build Rust core
+        run: cargo ndk -t arm64-v8a -t armeabi-v7a -o app/src/main/jniLibs build --release --manifest-path core/Cargo.toml
+
+      - name: Build APK
+        run: gradle --no-daemon assembleDebug
+
+      - name: Upload APK
+        uses: actions/upload-artifact@v4
+        with:
+          name: rust-tv-browser-0.5.0-apk-arm32-arm64
+          path: app/build/outputs/apk/debug/app-debug.apk
+          if-no-files-found: error
+          retention-days: 14

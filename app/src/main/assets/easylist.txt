@@ -1,0 +1,6 @@
+! Starter fallback rules. CI replaces this file with the current EasyList before compiling.
+||doubleclick.net^
+||googlesyndication.com^
+||googletagmanager.com/gtm.js
+||google-analytics.com/analytics.js
+||adservice.google.com^
